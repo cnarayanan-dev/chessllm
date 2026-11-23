@@ -1,0 +1,303 @@
+<title>ETH Free Rooms</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: a sticky filter bar over a list of rooms, each with a 07:00-22:00 day strip showing bookings and the chosen window. */
+:root {
+  --bg: #f3f5f6;
+  --surface: #ffffff;
+  --ink: #15232b;
+  --muted: #5d6c75;
+  --line: #dce2e5;
+  --accent: #1f6f8b;
+  --accent-soft: #d8ebf1;
+  --busy: #c9d1d6;
+  --busy-ink: #46545c;
+  --free: #2f8a5b;
+  --window: rgba(31, 111, 139, .18);
+  --font-ui: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f171b; --surface: #162228; --ink: #e3eaed; --muted: #93a3ab; --line: #26353d;
+  --accent: #5fb4d1; --accent-soft: #19333d; --busy: #34444c; --busy-ink: #c3cfd4;
+  --free: #5cc08a; --window: rgba(95, 180, 209, .22); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f171b; --surface: #162228; --ink: #e3eaed; --muted: #93a3ab; --line: #26353d;
+  --accent: #5fb4d1; --accent-soft: #19333d; --busy: #34444c; --busy-ink: #c3cfd4;
+  --free: #5cc08a; --window: rgba(95, 180, 209, .22); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.45 }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+
+header.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line) }
+header .wrap { padding-block: 14px; display: grid; gap: 12px }
+.titlerow { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em }
+h1 span { color: var(--accent) }
+.stamp { color: var(--muted); font-size: .8rem }
+
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end }
+.field { display: grid; gap: 4px }
+.field label, .lbl { font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+select, input[type="time"], input[type="number"] {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 9px; min-height: 38px }
+input[type="number"] { width: 5.5em }
+select:focus-visible, input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg) }
+.seg button { font: inherit; border: 0; background: transparent; color: var(--ink); padding: 7px 12px; min-height: 38px; cursor: pointer }
+.seg button + button { border-left: 1px solid var(--line) }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); font-weight: 600 }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { font-family: var(--font-code); font-size: .78rem; font-weight: 600; border: 1px solid var(--line); background: var(--bg);
+  color: var(--ink); border-radius: 999px; padding: 4px 10px; cursor: pointer }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent) }
+.chip .n { color: var(--muted); font-weight: 500; margin-left: 4px }
+.chip.clear { font-family: var(--font-ui); color: var(--muted) }
+
+main .wrap { padding-block: 18px 48px; display: grid; gap: 18px }
+.summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap }
+.summary .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1 }
+.summary .txt { color: var(--muted) }
+.summary .sort { margin-left: auto }
+
+.scale { display: grid; grid-template-columns: var(--cols); gap: 0 14px; font-size: .7rem; color: var(--muted); font-variant-numeric: tabular-nums }
+.scale .ticks { position: relative; height: 14px }
+.scale .ticks span { position: absolute; transform: translateX(-50%) }
+
+.group { display: grid; gap: 6px }
+.group h2 { margin: 8px 0 2px; font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
+.group h2 b { font-family: var(--font-code); color: var(--ink); letter-spacing: 0; font-size: .9rem; margin-right: 6px }
+:root { --cols: 170px 1fr }
+.room { display: grid; grid-template-columns: var(--cols); gap: 6px 14px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px }
+.room .id { font-family: var(--font-code); font-weight: 600; font-size: .95rem; white-space: nowrap }
+.room .meta { color: var(--muted); font-size: .78rem; display: flex; gap: 8px; flex-wrap: wrap }
+.room .free { color: var(--free); font-weight: 600; font-variant-numeric: tabular-nums }
+.strip { position: relative; height: 22px; background: var(--bg); border-radius: 5px; overflow: hidden; min-width: 0 }
+.strip .b { position: absolute; top: 0; bottom: 0; background: var(--busy); border-left: 1px solid var(--surface) }
+.strip .w { position: absolute; top: 0; bottom: 0; background: var(--window); border: 1.5px solid var(--accent); border-radius: 4px; pointer-events: none }
+.strip .b:hover { background: var(--busy-ink) }
+
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 10px; padding: 28px; text-align: center; color: var(--muted) }
+.note { color: var(--muted); font-size: .8rem; max-width: 65ch }
+.note code { font-family: var(--font-code); font-size: .78rem; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .75rem; color: var(--muted); align-items: center }
+.legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 5px }
+
+@media (max-width: 640px) {
+  :root { --cols: 1fr }
+  .scale { display: none }
+  .summary .sort { margin-left: 0 }
+}
+</style>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="titlerow">
+      <h1>ETH <span>Free Rooms</span></h1>
+      <div class="stamp" id="stamp"></div>
+    </div>
+    <div class="filters">
+      <div class="field"><label for="day">Day</label><select id="day"></select></div>
+      <div class="field"><label for="from">From</label><input type="time" id="from" step="900"></div>
+      <div class="field"><label for="to">To</label><input type="time" id="to" step="900"></div>
+      <div class="field"><span class="lbl">Campus</span>
+        <div class="seg" id="campus">
+          <button type="button" data-v="H" aria-pressed="true">Hönggerberg</button>
+          <button type="button" data-v="Z" aria-pressed="false">Zentrum</button>
+          <button type="button" data-v="" aria-pressed="false">Both</button>
+        </div>
+      </div>
+      <div class="field"><label for="seats">Min seats</label><input type="number" id="seats" min="0" step="5" value="0"></div>
+      <div class="field"><label for="type">Room type</label>
+        <select id="type"><option value="">All study rooms</option></select></div>
+    </div>
+    <div class="field"><span class="lbl">Buildings (none selected = all)</span><div class="chips" id="buildings"></div></div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div class="summary">
+      <span class="big" id="count">0</span>
+      <span class="txt" id="sumtxt"></span>
+      <div class="field sort"><label for="sort">Sort</label>
+        <select id="sort"><option value="long">Free the longest</option><option value="bldg">Building and room</option><option value="seats">Most seats</option></select></div>
+    </div>
+    <div class="legend"><span><i style="background:var(--busy)"></i>Booked</span><span><i style="background:var(--window);outline:1.5px solid var(--accent)"></i>Your window</span><span>Hover a booking to see what it is</span></div>
+    <div class="scale" id="scale"><div></div><div class="ticks" id="ticks"></div></div>
+    <div id="list"></div>
+    <p class="note">Free means no lecture, exercise or event is booked in the room's ETH schedule. Rooms can still be locked or used informally. Buildings close around 22:00. Data comes from ETH's public room info. Refresh it with <code>python3 eth_rooms.py fetch</code>.</p>
+  </div>
+</main>
+
+<script>
+const EMBEDDED = /*DATA*/null;
+const DAY_START = 7 * 60, DAY_END = 22 * 60;
+const $ = id => document.getElementById(id);
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem("eth-free-rooms") || "{}") } catch { return {} } },
+  set(v) { try { localStorage.setItem("eth-free-rooms", JSON.stringify(v)) } catch {} }
+};
+let DATA, state;
+
+const mins = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m };
+const hhmm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+const pct = m => (Math.min(Math.max(m, DAY_START), DAY_END) - DAY_START) / (DAY_END - DAY_START) * 100;
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function dayList() {
+  const out = [], d = new Date(DATA.from + "T12:00");
+  const end = new Date(DATA.to + "T12:00");
+  for (; d < end; d.setDate(d.getDate() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
+const label = iso => new Date(iso + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+const todayIso = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") };
+
+// Bookings of one room on one day as [startMin, endMin, title], clipped to that day.
+function dayBookings(room, day) {
+  const out = [];
+  for (const [a, b, t] of room.bookings) {
+    if (a.slice(0, 10) > day || b.slice(0, 10) < day) continue;
+    const s = a.slice(0, 10) < day ? 0 : mins(a.slice(11));
+    const e = b.slice(0, 10) > day ? 1440 : mins(b.slice(11));
+    if (e > s) out.push([s, e, t]);
+  }
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
+function compute() {
+  const lo = mins(state.from), hi = mins(state.to);
+  const res = [];
+  for (const r of DATA.rooms) {
+    if (state.campus && r.campus !== state.campus) continue;
+    if (state.buildings.length && !state.buildings.includes(r.building)) continue;
+    if ((r.seats || 0) < state.seats) continue;
+    if (state.type && r.type !== state.type) continue;
+    const bk = dayBookings(r, state.day);
+    if (bk.some(([s, e]) => s < hi && e > lo)) continue;
+    const before = bk.filter(b => b[1] <= lo).map(b => b[1]);
+    const after = bk.filter(b => b[0] >= hi).map(b => b[0]);
+    const fFrom = Math.max(DAY_START, ...before), fTo = Math.min(DAY_END, ...after);
+    res.push({ r, bk, fFrom, fTo });
+  }
+  const cmp = {
+    long: (a, b) => (b.fTo - b.fFrom) - (a.fTo - a.fFrom) || a.r.id.localeCompare(b.r.id),
+    bldg: (a, b) => a.r.id.localeCompare(b.r.id, undefined, { numeric: true }),
+    seats: (a, b) => (b.r.seats || 0) - (a.r.seats || 0)
+  }[state.sort];
+  return res.sort(cmp);
+}
+
+function renderBuildings() {
+  const counts = {};
+  for (const r of DATA.rooms) if (!state.campus || r.campus === state.campus) counts[r.building] = (counts[r.building] || 0) + 1;
+  state.buildings = state.buildings.filter(b => counts[b]);
+  const names = Object.keys(counts).sort();
+  $("buildings").innerHTML = names.map(b =>
+    `<button type="button" class="chip" data-b="${b}" aria-pressed="${state.buildings.includes(b)}">${b}<span class="n">${counts[b]}</span></button>`
+  ).join("") + (state.buildings.length ? `<button type="button" class="chip clear" data-b="">Clear</button>` : "");
+}
+
+function render() {
+  store.set(state);
+  if (mins(state.to) <= mins(state.from)) {
+    $("count").textContent = "0";
+    $("sumtxt").textContent = "Set an end time after the start time.";
+    $("list").innerHTML = "";
+    return;
+  }
+  const rows = compute();
+  const where = { H: "Hönggerberg", Z: "Zentrum", "": "both campuses" }[state.campus];
+  const bl = state.buildings.length ? " in " + state.buildings.join(", ") : "";
+  $("count").textContent = rows.length;
+  $("sumtxt").textContent = `room${rows.length === 1 ? "" : "s"} free on ${label(state.day)}, ${state.from} to ${state.to}, ${where}${bl}`;
+
+  const ticks = [];
+  for (let h = 8; h <= 22; h += 2) ticks.push(`<span style="left:${pct(h * 60)}%">${h}</span>`);
+  $("ticks").innerHTML = ticks.join("");
+
+  if (!rows.length) {
+    $("list").innerHTML = `<div class="empty">No free rooms match. Try a shorter window, another building or the other campus.</div>`;
+    return;
+  }
+  const lo = mins(state.from), hi = mins(state.to);
+  const row = ({ r, bk, fFrom, fTo }) => `
+    <div class="room">
+      <div>
+        <div class="id">${r.id}</div>
+        <div class="meta"><span class="free">${hhmm(fFrom)}–${hhmm(fTo)}</span><span>${r.seats ? r.seats + " seats" : "seats n/a"}</span><span>${esc(r.type)}</span></div>
+      </div>
+      <div class="strip" aria-label="Bookings for ${r.id}">
+        ${bk.filter(([s, e]) => e > DAY_START && s < DAY_END).map(([s, e, t]) =>
+          `<div class="b" style="left:${pct(s)}%;width:${pct(e) - pct(s)}%" title="${hhmm(s)}–${hhmm(e)} ${esc(t || "Booked")}"></div>`).join("")}
+        <div class="w" style="left:${pct(lo)}%;width:${pct(hi) - pct(lo)}%"></div>
+      </div>
+    </div>`;
+  if (state.sort === "bldg") {
+    const groups = {};
+    rows.forEach(x => (groups[x.r.building] ||= []).push(x));
+    $("list").innerHTML = Object.keys(groups).sort().map(b =>
+      `<section class="group"><h2><b>${b}</b>${groups[b].length} free</h2>${groups[b].map(row).join("")}</section>`).join("");
+  } else {
+    $("list").innerHTML = `<div class="group">${rows.map(row).join("")}</div>`;
+  }
+}
+
+function defaults() {
+  const days = dayList();
+  const now = new Date();
+  let start = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+  let day = todayIso();
+  if (!days.includes(day)) day = days[0];
+  if (day !== todayIso() || start < 8 * 60 || start > 20 * 60) start = 10 * 60;
+  if (start > 20 * 60 && days.indexOf(day) + 1 < days.length) day = days[days.indexOf(day) + 1];
+  return { day, from: hhmm(start), to: hhmm(Math.min(start + 120, DAY_END)), campus: "H", buildings: [], seats: 0, type: "", sort: "long" };
+}
+
+function init(data) {
+  DATA = data;
+  const days = dayList();
+  state = { ...defaults(), ...store.get() };
+  if (!days.includes(state.day)) state.day = defaults().day;
+
+  $("stamp").textContent = `Schedule snapshot ${DATA.fetched.replace("T", " ")}, covers ${label(DATA.from)} to ${label(days[days.length - 1])}`;
+  $("day").innerHTML = days.map(d => `<option value="${d}">${label(d)}${d === todayIso() ? " (today)" : ""}</option>`).join("");
+  const types = [...new Set(DATA.rooms.map(r => r.type))].sort();
+  $("type").innerHTML += types.map(t => `<option>${esc(t)}</option>`).join("");
+
+  $("day").value = state.day; $("from").value = state.from; $("to").value = state.to;
+  $("seats").value = state.seats; $("type").value = state.type; $("sort").value = state.sort;
+  document.querySelectorAll("#campus button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === state.campus));
+
+  const bind = (id, key, fn = v => v) => $(id).addEventListener("input", e => { state[key] = fn(e.target.value); render() });
+  bind("day", "day"); bind("from", "from"); bind("to", "to"); bind("type", "type"); bind("sort", "sort");
+  bind("seats", "seats", v => Math.max(0, Number(v) || 0));
+  $("campus").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.campus = b.dataset.v;
+    document.querySelectorAll("#campus button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    renderBuildings(); render();
+  });
+  $("buildings").addEventListener("click", e => {
+    const c = e.target.closest(".chip"); if (!c) return;
+    const b = c.dataset.b;
+    state.buildings = !b ? [] : state.buildings.includes(b) ? state.buildings.filter(x => x !== b) : [...state.buildings, b];
+    renderBuildings(); render();
+  });
+  renderBuildings(); render();
+}
+
+if (EMBEDDED) init(EMBEDDED);
+else fetch("data.json").then(r => r.json()).then(init).catch(() => {
+  $("list").innerHTML = `<div class="empty">Could not load the room schedule. Run <code>python3 eth_rooms.py fetch</code> next to this page.</div>`;
+});
+</script>
